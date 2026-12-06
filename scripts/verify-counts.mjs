@@ -26,6 +26,11 @@ const part = (id, status = 'completed') => ({
   type: 'tool', name: 'skill',
   state: { status, input: id ? { id } : undefined },
 });
+// Older OpenCode recorded a skill call as { name } instead of { id }.
+const namedPart = (name, status = 'completed') => ({
+  type: 'tool', name: 'skill',
+  state: { status, input: { name } },
+});
 const msg = (t, tokens, parts) => JSON.stringify({
   time: { created: t },
   tokens: { input: tokens, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
@@ -40,6 +45,7 @@ insert('m2', 's1', 2, now + 1000, 200, []);
 insert('m3', 's1', 3, now + 2000, 10, [part('beta')]);
 insert('m4', 's2', 1, now + 3000, 500, [part('gamma', 'error')]);
 insert('m5', 's3', 1, now + 4000, 400, [part('alpha'), part('delta')]);
+insert('m6', 's1', 4, now + 4500, 50, [namedPart('epsilon')]);
 db.prepare('INSERT INTO session_message VALUES (?,?,?,?,?,?,?)').run(
   'u1', 's1', 'user', 6, now + 5000, now + 5000,
   JSON.stringify({ time: { created: now + 5000 }, skills: [{ id: 'auto-skill', name: 'auto-skill' }] }),
@@ -83,9 +89,10 @@ try {
 
   const all = await get('/breakdown?range=all&force=1');
   const skills = Object.fromEntries((all.body.skills ?? []).map((s) => [s.id, s]));
-  check('completed calls only (gamma excluded)', all.body.total === 4 && !skills.gamma);
+  check('completed calls only (gamma excluded)', all.body.total === 5 && !skills.gamma);
   check('per-skill counts (alpha 2, beta 1, delta 1)',
     skills.alpha?.count === 2 && skills.beta?.count === 1 && skills.delta?.count === 1);
+  check('skill named by input.name is attributed (epsilon 1)', skills.epsilon?.count === 1);
   check('multi-skill turn splits tokens (delta 200)', skills.delta?.tokens === 200);
   check('streak, trend and token trend present',
     typeof all.body.streak === 'number' &&
@@ -93,12 +100,13 @@ try {
     typeof all.body.trend?.tokens?.current === 'number');
   check('freshness timestamp present', typeof all.body.builtAt === 'number');
   check('recent log is newest-first and excludes failed calls',
-    Array.isArray(all.body.log) && all.body.log.length >= 4 &&
+    Array.isArray(all.body.log) && all.body.log.length >= 5 &&
     all.body.log[0].t >= all.body.log[1].t && !all.body.log.some((e) => e.id === 'gamma'));
   check('log carries session titles', all.body.log.some((e) => e.title === 'Alpha task'));
+  check('log shows the name-shaped call', all.body.log.some((e) => e.id === 'epsilon'));
   const withAuto = await get('/breakdown?range=all&source=auto&force=1');
   check('auto-loaded skills are separate and opt-in',
-    all.body.total === 4 && all.body.injectedTotal === 1 && withAuto.body.total === 5 &&
+    all.body.total === 5 && all.body.injectedTotal === 1 && withAuto.body.total === 6 &&
     withAuto.body.skills.some((s) => s.id === 'auto-skill') &&
     withAuto.body.log.some((e) => e.id === 'auto-skill' && e.auto === true));
   check('hourly counts and momentum present',
@@ -107,7 +115,7 @@ try {
   check('projects only from successful uses', all.body.projects?.length === 2);
 
   const status = await get('/status');
-  check('status summary', status.body.rows?.[0]?.text === '4 skill uses across 3 skills');
+  check('status summary', status.body.rows?.[0]?.text === '5 skill uses across 4 skills');
   check('auth enforced', (await get('/status', false)).status === 401);
 
   const failed = checks.filter(([, pass]) => !pass);

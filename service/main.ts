@@ -32,9 +32,12 @@ function findDb(): string | null {
   return candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) ?? null;
 }
 
+// A skill tool call is recorded as { id } by current OpenCode and as { name } by
+// older versions, so attribution must fall back to the name.
 const CALLS = `
 SELECT sm.session_id AS session,
-       json_extract(je.value, '$.state.input.id') AS skill_id,
+       COALESCE(json_extract(je.value, '$.state.input.id'),
+                json_extract(je.value, '$.state.input.name')) AS skill_id,
        json_extract(sm.data, '$.time.created') AS t,
        v.directory AS directory,
        v.title AS title
@@ -93,7 +96,8 @@ SELECT sm.session_id AS s, sm.seq AS q, sm.time_created AS t,
      + COALESCE(json_extract(sm.data, '$.tokens.output'), 0)
      + COALESCE(json_extract(sm.data, '$.tokens.reasoning'), 0) AS tok,
        COALESCE(json_extract(sm.data, '$.tokens.cache.read'), 0) AS cache,
-       json_extract(je.value, '$.state.input.id') AS skill,
+       COALESCE(json_extract(je.value, '$.state.input.id'),
+                json_extract(je.value, '$.state.input.name')) AS skill,
        v.directory AS directory,
        v.title AS title
 FROM session_message AS sm
@@ -124,7 +128,9 @@ function readMessages(sessions: string[]): Msg[] | null {
 // Compact snapshot kept outside the package, so opening the panel does not rescan the database.
 const CACHE = path.join(os.homedir(), '.config', 'openchamber', 'guest-data', 'skill-usage', 'stats.json');
 const FRESH_MS = 5_000;
-const VERSION = 5;
+// Bumped when the shape of a cached snapshot changes. v6 rebuilds snapshots made
+// before skill calls were attributed from input.name, so they show up immediately.
+const VERSION = 6;
 type Snapshot = { version: number; builtAt: number; watermark: number; calls: Call[]; msgs: Msg[]; injected: Injected[] };
 let snapshot: Snapshot | null = null;
 

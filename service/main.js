@@ -29,7 +29,8 @@ function findDb() {
 }
 var CALLS = `
 SELECT sm.session_id AS session,
-       json_extract(je.value, '$.state.input.id') AS skill_id,
+       COALESCE(json_extract(je.value, '$.state.input.id'),
+                json_extract(je.value, '$.state.input.name')) AS skill_id,
        json_extract(sm.data, '$.time.created') AS t,
        v.directory AS directory,
        v.title AS title
@@ -96,7 +97,8 @@ SELECT sm.session_id AS s, sm.seq AS q, sm.time_created AS t,
      + COALESCE(json_extract(sm.data, '$.tokens.output'), 0)
      + COALESCE(json_extract(sm.data, '$.tokens.reasoning'), 0) AS tok,
        COALESCE(json_extract(sm.data, '$.tokens.cache.read'), 0) AS cache,
-       json_extract(je.value, '$.state.input.id') AS skill,
+       COALESCE(json_extract(je.value, '$.state.input.id'),
+                json_extract(je.value, '$.state.input.name')) AS skill,
        v.directory AS directory,
        v.title AS title
 FROM session_message AS sm
@@ -132,7 +134,7 @@ function readMessages(sessions) {
 }
 var CACHE = path.join(os.homedir(), ".config", "openchamber", "guest-data", "skill-usage", "stats.json");
 var FRESH_MS = 5000;
-var VERSION = 5;
+var VERSION = 6;
 var snapshot = null;
 function saveSnapshot(next) {
   snapshot = next;
